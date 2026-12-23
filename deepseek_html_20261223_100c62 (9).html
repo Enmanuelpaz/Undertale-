@@ -1,0 +1,2193 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Undertale - Feria de Ventas</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:100%; height:100%; overflow:hidden; background:#000; font-family:'Courier New',monospace; -webkit-user-select:none; user-select:none; touch-action:none; }
+#wrap { width:100%; height:100%; display:flex; align-items:center; justify-content:center; }
+#game { image-rendering:pixelated; background:#0a1028; }
+#choice { position:fixed; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; background:#0a1028; z-index:100; padding:20px; }
+#choice.active { display:flex; }
+#choice h1 { color:#fff; font-size:clamp(18px,5vw,28px); margin-bottom:40px; text-align:center; text-shadow:2px 2px 0 #000; }
+#choice button { font-family:inherit; font-size:clamp(16px,4vw,22px); padding:16px 56px; margin:10px; background:#1a2a48; color:#fff; border:3px solid #4a6a98; border-radius:8px; cursor:pointer; letter-spacing:2px; }
+#choice button:hover { background:#2a3a58; border-color:#6a8ac8; }
+#mobile-controls { display:none; position:fixed; inset:0; pointer-events:none; z-index:50; }
+#mobile-controls.active { display:block; }
+#joystick-zone { position:absolute; left:20px; bottom:20px; width:170px; height:170px; pointer-events:auto; }
+#joystick-base { position:absolute; inset:0; border-radius:50%; background:rgba(255,255,255,0.10); border:3px solid rgba(255,255,255,0.35); }
+#joystick-knob { position:absolute; left:50%; top:50%; width:64px; height:64px; margin-left:-32px; margin-top:-32px; border-radius:50%; background:rgba(255,255,255,0.55); border:2px solid rgba(255,255,255,0.8); }
+.mob-btn { position:absolute; bottom:40px; width:88px; height:88px; border-radius:50%; background:rgba(255,255,255,0.15); border:3px solid rgba(255,255,255,0.5); color:#fff; font-size:26px; font-weight:bold; display:flex; align-items:center; justify-content:center; pointer-events:auto; }
+#btn-a { right:36px; }
+#btn-b { right:144px; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="game" width="640" height="480"></canvas></div>
+<div id="choice"><h1>¿Desde dónde juegas?</h1><button id="choice-pc">PC</button><button id="choice-mobile">Móvil</button></div>
+<div id="mobile-controls">
+  <div id="joystick-zone"><div id="joystick-base"><div id="joystick-knob"></div></div></div>
+  <div class="mob-btn" id="btn-a">A</div>
+  <div class="mob-btn" id="btn-b">B</div>
+</div>
+<script>
+(function(){
+'use strict';
+
+/* ================== CONFIG ================== */
+const W = 640, H = 480;
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+function resize(){ const s = Math.min(window.innerWidth/W, window.innerHeight/H); canvas.style.width = W*s+'px'; canvas.style.height = H*s+'px'; }
+window.addEventListener('resize', resize); resize();
+
+const BASE = 'https://raw.githubusercontent.com/Enmanuelpaz/Undertale-/main/';
+const u = f => BASE + encodeURIComponent(f);
+
+/* ================== ASSETS ================== */
+const IMG = {};
+const ASSET_FILES = {
+  ronie_idle:'Ronie_idle.png', ronie_down:'Ronie_down.png', ronie_down2:'Ronie_down2.png',
+  ronie_up:'Ronie_up.png', ronie_up2:'Ronie_up2.png',
+  ronie_left:'Ronie_left.png', ronie_left2:'Ronie_left 2.png',
+  ronie_right:'Ronie_Right .png', ronie_right2:'Ronie_Right2 .png',
+  tree:'Tree.png', soul:'soul.png',
+  giu:'Giu.png', giu_lado:'Giu_lado.png', tilin_giu:'Tilín_giu.png',
+  ale:'Ale.png', rob:'Rob.png', cho_anota:'Cho_anota.png',
+  nota:'Nota.png',
+  tumba:'tumba_ron.png', cold_hat:'cold_hat_batle.png',
+  frost1:'frost_knite.png', frost2:'frost_knite2.png', frost_special:'frost_knitea_specialatack.png',
+  leaves_shield:'leaves_shield.png', proyectil_copo:'proyectil_copo.png', proyectil_picos:'proyectil_picos.png',
+  blue:'blue.png',
+};
+function loadImage(k, f){
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => { IMG[k] = img; res(); };
+    img.onerror = () => { console.warn('Falló:', f); IMG[k] = null; res(); };
+    img.src = u(f);
+  });
+}
+
+/* ================== AUDIO ================== */
+let audioCtx = null;
+function ensureAudio(){ if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)(); return audioCtx; }
+let lastBeep = 0;
+function playBeep(){
+  try {
+    const now = performance.now();
+    if (now - lastBeep < 55) return;
+    lastBeep = now;
+    const ac = ensureAudio();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 540 + Math.random()*120;
+    o.type = 'square'; g.gain.value = 0.035;
+    o.connect(g); g.connect(ac.destination);
+    o.start(); setTimeout(()=>{ try{o.stop();}catch(e){} }, 45);
+  } catch(e){}
+}
+function playHitSound(){
+  try {
+    const ac = ensureAudio();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 180;
+    o.type = 'sawtooth'; g.gain.value = 0.08;
+    o.connect(g); g.connect(ac.destination);
+    o.start();
+    o.frequency.exponentialRampToValueAtTime(60, ac.currentTime + 0.15);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.2);
+    setTimeout(()=>{ try{o.stop();}catch(e){} }, 220);
+  } catch(e){}
+}
+function playStaticSound(){
+  try {
+    const ac = ensureAudio();
+    const bs = Math.floor(ac.sampleRate * 3);
+    const buf = ac.createBuffer(1, bs, ac.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i=0;i<bs;i++) d[i] = Math.random()*2-1;
+    const src = ac.createBufferSource(); src.buffer = buf;
+    const g = ac.createGain(); g.gain.value = 0.15;
+    src.connect(g); g.connect(ac.destination);
+    src.start(); setTimeout(()=>{ try{src.stop();}catch(e){} }, 3000);
+  } catch(e){}
+}
+
+let musicFair = null, musicBattle = null, sfxPickup = null;
+function loadAudio(){
+  const a1 = new Audio(u('Uwa__ So Holiday♫(MP3_160K).mp3')); a1.loop = true; a1.volume = 0.45; musicFair = a1;
+  const a2 = new Audio(u('Chaos King(MP3_160K).mp3')); a2.loop = true; a2.volume = 0.5; musicBattle = a2;
+  a2.addEventListener('error', ()=>{
+    ['Chaos King.mp3','chaos_king.mp3','Chaos_King(MP3_160K).mp3'].forEach(n=>{
+      const t = new Audio(u(n)); t.loop = true; t.volume = 0.5;
+      t.addEventListener('canplay', ()=>{ musicBattle = t; }, {once:true});
+    });
+  });
+  sfxPickup = new Audio(u('Item Pickup Pokémon Black _pokemon _soundeffects _shorts(MP3_160K).mp3')); sfxPickup.volume = 0.5;
+}
+function playMusic(which){
+  try {
+    if (musicFair) musicFair.pause();
+    if (musicBattle) musicBattle.pause();
+    if (which === 'fair' && musicFair){ musicFair.currentTime = 0; musicFair.play().catch(()=>{}); }
+    if (which === 'battle' && musicBattle){ musicBattle.currentTime = 0; musicBattle.play().catch(()=>{}); }
+  } catch(e){}
+}
+function stopMusic(){
+  try { if (musicFair) musicFair.pause(); if (musicBattle) musicBattle.pause(); } catch(e){}
+}
+
+/* ================== INPUT ================== */
+const keys = { up:false, down:false, left:false, right:false, a:false, b:false };
+const edge  = { a:false, b:false };
+window.addEventListener('keydown', e => {
+  const k = e.key;
+  if (k==='ArrowUp'||k==='w'||k==='W'){ keys.up=true; e.preventDefault(); }
+  else if (k==='ArrowDown'||k==='s'||k==='S'){ keys.down=true; e.preventDefault(); }
+  else if (k==='ArrowLeft'||k==='a'||k==='A'){ keys.left=true; e.preventDefault(); }
+  else if (k==='ArrowRight'||k==='d'||k==='D'){ keys.right=true; e.preventDefault(); }
+  else if (k==='z'||k==='Z'||k==='Enter'){ if(!keys.a) edge.a=true; keys.a=true; e.preventDefault(); }
+  else if (k==='x'||k==='X'||k==='Escape'){ if(!keys.b) edge.b=true; keys.b=true; e.preventDefault(); }
+});
+window.addEventListener('keyup', e => {
+  const k = e.key;
+  if (k==='ArrowUp'||k==='w'||k==='W') keys.up=false;
+  else if (k==='ArrowDown'||k==='s'||k==='S') keys.down=false;
+  else if (k==='ArrowLeft'||k==='a'||k==='A') keys.left=false;
+  else if (k==='ArrowRight'||k==='d'||k==='D') keys.right=false;
+  else if (k==='z'||k==='Z'||k==='Enter') keys.a=false;
+  else if (k==='x'||k==='X'||k==='Escape') keys.b=false;
+});
+
+let joyActive=false, joyId=null, joyX=0, joyY=0;
+const jBase = document.getElementById('joystick-base');
+const jKnob = document.getElementById('joystick-knob');
+function updJoy(cx, cy){
+  const r = jBase.getBoundingClientRect();
+  const mx = r.left + r.width/2, my = r.top + r.height/2;
+  let dx = cx-mx, dy = cy-my;
+  const maxR = r.width/2 - 30;
+  const d = Math.hypot(dx,dy);
+  if (d > maxR){ dx = dx/d*maxR; dy = dy/d*maxR; }
+  joyX = dx/maxR; joyY = dy/maxR;
+  jKnob.style.transform = `translate(${dx}px,${dy}px)`;
+}
+jBase.addEventListener('pointerdown', e => { e.preventDefault(); joyActive=true; joyId=e.pointerId; try{jBase.setPointerCapture(e.pointerId);}catch(_){} updJoy(e.clientX,e.clientY); });
+jBase.addEventListener('pointermove', e => { if(!joyActive||e.pointerId!==joyId) return; updJoy(e.clientX,e.clientY); });
+function endJoy(e){ if(e.pointerId!==joyId) return; joyActive=false; joyId=null; joyX=0; joyY=0; jKnob.style.transform='translate(0,0)'; }
+jBase.addEventListener('pointerup', endJoy); jBase.addEventListener('pointercancel', endJoy);
+
+function bindBtn(el, key){
+  el.addEventListener('pointerdown', e => { e.preventDefault(); if(key==='a'&&!keys.a) edge.a=true; if(key==='b'&&!keys.b) edge.b=true; keys[key]=true; });
+  const up = () => { keys[key]=false; };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', up);
+}
+bindBtn(document.getElementById('btn-a'),'a');
+bindBtn(document.getElementById('btn-b'),'b');
+
+/* ================== UTILS ================== */
+function autoShake(text){
+  const letters = text.replace(/[^a-zA-Z]/g,'');
+  if (!letters.length) return false;
+  const upper = (text.match(/[A-Z]/g)||[]).length;
+  return upper / letters.length > 0.5;
+}
+function D(text, opts){
+  opts = opts || {};
+  return {
+    text: text,
+    name: opts.name !== undefined ? opts.name : null,
+    color: opts.color || '#ffffff',
+    mental: !!opts.mental,
+    shake: opts.shake !== undefined ? opts.shake : autoShake(text),
+    image: opts.image || null,
+    xmas: !!opts.xmas,
+  };
+}
+function wrapText(text, maxW, font){
+  ctx.font = font;
+  const words = text.split(' ');
+  const lines = []; let cur = '';
+  for (const w of words){
+    const test = cur ? cur+' '+w : w;
+    if (ctx.measureText(test).width > maxW && cur){ lines.push(cur); cur = w; }
+    else cur = test;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+function openDialogNextTick(lines, onDone){
+  setTimeout(()=>{ Dialog.open(lines, onDone); }, 0);
+}
+
+/* ================== DIALOGUE SYSTEM ================== */
+let _lastChoiceNav = 0;
+const Dialog = {
+  active:false, lines:[], idx:0, charIdx:0, timer:0, onDone:null,
+  choiceActive:false, choiceQuestion:'', choiceOptions:[], choiceIdx:0,
+  CHAR_DELAY: 35,
+  _closing:false,
+
+  open(lines, onDone){
+    if (this._closing) return;
+    this.active=true; this.lines=lines; this.idx=0; this.charIdx=0; this.timer=0;
+    this.onDone = onDone || null; this.choiceActive=false;
+    playBeep();
+  },
+
+  showChoice(question, options){
+    this.active = true;
+    this.choiceActive = true;
+    this.choiceQuestion = question;
+    this.choiceOptions = options;
+    this.choiceIdx = 0;
+    _lastChoiceNav = 0;
+  },
+
+  update(dt){
+    if (!this.active || this.choiceActive) return;
+    const line = this.lines[this.idx]; if (!line) return;
+    if (line.image) return;
+    if (this.charIdx < line.text.length){
+      this.timer += dt;
+      while (this.timer >= this.CHAR_DELAY && this.charIdx < line.text.length){
+        this.timer -= this.CHAR_DELAY;
+        this.charIdx++;
+        if (line.text[this.charIdx-1] !== ' ') playBeep();
+      }
+    }
+  },
+
+  onA(){
+    if (!this.active) return;
+    if (this.choiceActive){
+      const opt = this.choiceOptions[this.choiceIdx];
+      this.choiceActive = false;
+      this.active = false;
+      if (opt && opt.cb) opt.cb();
+      return;
+    }
+    const line = this.lines[this.idx]; if (!line) return;
+    if (line.image){
+      this.idx++; this.charIdx=0; this.timer=0;
+      if (this.idx >= this.lines.length) this.close(); else playBeep();
+      return;
+    }
+    if (this.charIdx < line.text.length){
+      this.charIdx = line.text.length; return;
+    }
+    this.idx++; this.charIdx=0; this.timer=0;
+    if (this.idx >= this.lines.length) this.close(); else playBeep();
+  },
+
+  onB(){
+    if (!this.active || this.choiceActive) return;
+    const line = this.lines[this.idx]; if (!line) return;
+    if (this.charIdx < line.text.length){ this.charIdx = line.text.length; return; }
+    this.idx++; this.charIdx=0; this.timer=0;
+    if (this.idx >= this.lines.length) this.close(); else playBeep();
+  },
+
+  close(){
+    this.active=false;
+    const cb=this.onDone; this.onDone=null;
+    if (cb){
+      this._closing = true;
+      try { cb(); } finally { this._closing = false; }
+    }
+  },
+
+  draw(){
+    if (!this.active) return;
+    const bx=40, by=300, bw=560, bh=150;
+    ctx.fillStyle='#000'; ctx.fillRect(bx,by,bw,bh);
+    const line = this.lines[this.idx];
+    const frame = (line && line.color) ? line.color : '#fff';
+    ctx.strokeStyle=frame; ctx.lineWidth=3; ctx.strokeRect(bx+1.5,by+1.5,bw-3,bh-3);
+
+    if (this.choiceActive){
+      ctx.fillStyle='#fff'; ctx.font='17px "Courier New",monospace';
+      ctx.textAlign='left'; ctx.textBaseline='top';
+      ctx.fillText(this.choiceQuestion, bx+20, by+15);
+      for (let i=0;i<this.choiceOptions.length;i++){
+        const oy = by+50+i*32;
+        const sel = i===this.choiceIdx;
+        ctx.fillStyle = sel ? '#ffff00' : '#fff';
+        ctx.fillText((sel?'» ':'  ')+this.choiceOptions[i].label, bx+40, oy);
+      }
+      return;
+    }
+
+    if (line && line.name){
+      ctx.font='bold 15px "Courier New",monospace';
+      const nw = ctx.measureText(line.name).width + 18;
+      ctx.fillStyle='#000'; ctx.fillRect(bx, by-24, nw, 24);
+      ctx.strokeStyle=frame; ctx.lineWidth=2; ctx.strokeRect(bx+1, by-23, nw-2, 22);
+      ctx.fillStyle=frame; ctx.textAlign='left'; ctx.textBaseline='middle';
+      ctx.fillText(line.name, bx+9, by-11);
+    }
+
+    if (line){
+      if (line.image){
+        const img = IMG[line.image];
+        if (img && img.width){
+          const maxW = bw-40, maxH = bh-40;
+          const sc = Math.min(maxW/img.width, maxH/img.height);
+          const dw = img.width*sc, dh = img.height*sc;
+          ctx.drawImage(img, bx+(bw-dw)/2, by+(bh-dh)/2, dw, dh);
+        } else {
+          ctx.fillStyle='#444'; ctx.fillRect(bx+40,by+40,bw-80,bh-80);
+          ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle';
+          ctx.font='16px "Courier New",monospace';
+          ctx.fillText('[imagen: '+line.image+']', bx+bw/2, by+bh/2);
+        }
+      } else {
+        const fsize = 18;
+        const font = (line.mental?'italic ':'')+fsize+'px "Courier New",monospace';
+        ctx.font = font;
+        const shown = line.text.substring(0, this.charIdx);
+        const lines = wrapText(shown, bw-40, font);
+        let sx=0, sy=0;
+        if (line.shake){ sx=(Math.random()-0.5)*3; sy=(Math.random()-0.5)*3; }
+        ctx.textAlign='left'; ctx.textBaseline='top';
+        for (let i=0;i<lines.length;i++){
+          const y = by+20+i*26+sy;
+          if (line.xmas){
+            let xx = bx+20+sx;
+            const str = lines[i];
+            for (let j=0;j<str.length;j++){
+              ctx.fillStyle = (j%2===0)?'#ff4040':'#40d040';
+              ctx.fillText(str[j], xx, y);
+              xx += ctx.measureText(str[j]).width;
+            }
+          } else {
+            ctx.fillStyle = line.mental ? '#cccccc' : '#ffffff';
+            ctx.fillText(lines[i], bx+20+sx, y);
+          }
+        }
+        if (this.charIdx >= line.text.length){
+          const blink = Math.sin(performance.now()/180) > 0;
+          if (blink){
+            ctx.fillStyle = frame;
+            ctx.beginPath();
+            ctx.moveTo(bx+bw-30, by+bh-20);
+            ctx.lineTo(bx+bw-18, by+bh-20);
+            ctx.lineTo(bx+bw-24, by+bh-8);
+            ctx.closePath(); ctx.fill();
+          }
+        }
+      }
+    }
+  }
+};
+
+/* ================== INVENTORY ================== */
+const inventory = [];
+let invOpen = false, invIdx = 0;
+const inventoryHasNota = () => inventory.some(i=>i.id==='nota');
+function addItem(item){
+  inventory.push(item);
+  try { if (sfxPickup){ sfxPickup.currentTime=0; sfxPickup.play().catch(()=>{}); } } catch(e){}
+}
+const ITEMS = {
+  nota: { id:'nota', name:'Nota', desc:'una nota con cosas anotadas, wow que novedad' }
+};
+function drawInventory(){
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='#fff'; ctx.lineWidth=3;
+  ctx.strokeRect(20,20,W-40,H-40);
+  ctx.fillStyle='#fff'; ctx.font='bold 18px "Courier New",monospace';
+  ctx.textAlign='left'; ctx.textBaseline='top';
+  ctx.fillText('ITEMS', 40, 40);
+  if (inventory.length === 0){
+    ctx.font='16px "Courier New",monospace';
+    ctx.fillText('(vacío)', 60, 80);
+  } else {
+    ctx.font='16px "Courier New",monospace';
+    for (let i=0;i<inventory.length;i++){
+      const it = inventory[i];
+      const sel = i===invIdx;
+      ctx.fillStyle = sel ? '#ffff00' : '#fff';
+      ctx.fillText((sel?'* ':'  ')+it.name, 60, 80+i*26);
+    }
+    const cur = inventory[invIdx];
+    if (cur){
+      ctx.strokeStyle='#666'; ctx.lineWidth=2;
+      ctx.strokeRect(340, 80, W-380, 200);
+      ctx.fillStyle='#fff'; ctx.font='italic 15px "Courier New",monospace';
+      const lines = wrapText('* '+cur.desc, W-420, 'italic 15px "Courier New",monospace');
+      for (let i=0;i<lines.length;i++) ctx.fillText(lines[i], 360, 100+i*22);
+    }
+  }
+  ctx.fillStyle='#aaa'; ctx.font='13px "Courier New",monospace';
+  ctx.fillText('B: cerrar', 40, H-50);
+}
+
+/* ================== SCENE MANAGER ================== */
+const scenes = {};
+let currentScene = null;
+function setScene(name, params){
+  if (currentScene && scenes[currentScene].exit) scenes[currentScene].exit();
+  currentScene = name;
+  if (scenes[name].enter) scenes[name].enter(params);
+}
+
+/* ================== INTRO ================== */
+const INTRO_MESSAGES = [
+  {text:'interesante, realmente interesante', green:false},
+  {text:'a pesar que eres una versión antigua te reusas a desaparecer', green:false},
+  {text:'debo admitir que tú determinación es interesante', green:false},
+  {text:'dudo que llegues lejos', green:false},
+  {text:'suerte con lo que tienes', green:false},
+  {text:' feliz navidad corazón grrr', green:true},
+];
+const INTRO_CHAR_DELAY = 77;
+const Intro = {
+  idx:0, charIdx:0, timer:0, t:0, done:false,
+  enter(){ this.idx=0; this.charIdx=0; this.timer=0; this.t=0; this.done=false; },
+  update(dt){
+    this.t += dt/1000;
+    if (this.done) return;
+    const msg = INTRO_MESSAGES[this.idx];
+    if (this.charIdx < msg.text.length){
+      this.timer += dt;
+      while (this.timer >= INTRO_CHAR_DELAY && this.charIdx < msg.text.length){
+        this.timer -= INTRO_CHAR_DELAY;
+        this.charIdx++;
+        playBeep();
+      }
+    }
+  },
+  onA(){
+    if (this.done) return;
+    const msg = INTRO_MESSAGES[this.idx];
+    if (this.charIdx < msg.text.length){ this.charIdx = msg.text.length; return; }
+    this.idx++; this.charIdx=0; this.timer=0;
+    if (this.idx >= INTRO_MESSAGES.length){ this.done=true; setScene('fair'); playMusic('fair'); }
+  },
+  draw(){
+    ctx.fillStyle='#0a1028'; ctx.fillRect(0,0,W,H);
+    ctx.strokeStyle='rgba(40,70,130,0.65)'; ctx.lineWidth=5;
+    const wc=14;
+    for (let i=0;i<wc;i++){
+      const baseY = (H/(wc+1))*(i+1);
+      ctx.beginPath();
+      for (let x=0;x<=W;x+=8){
+        const y = baseY + Math.sin(x*0.015 + this.t*1.3 + i*0.7)*12;
+        if (x===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.stroke();
+    }
+    if (this.done) return;
+    const msg = INTRO_MESSAGES[this.idx];
+    const font = '26px "Courier New",monospace';
+    ctx.font = font;
+    const shown = msg.text.substring(0, this.charIdx);
+    const lines = wrapText(shown, W-120, font);
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillStyle = msg.green ? '#00e050' : '#ffffff';
+    const lh = 34;
+    const startY = H/2 - (lines.length-1)*lh/2;
+    for (let i=0;i<lines.length;i++) ctx.fillText(lines[i], W/2, startY+i*lh);
+  }
+};
+scenes.intro = Intro;
+
+/* ================== FAIR ZONE ================== */
+const FAIR = {
+  WORLD_W:1280, WORLD_H:960,
+  colliders:[], trees:[], stalls:[], player:null,
+  house:{ x:1000, y:80, w:160, h:140 },
+  npcs:[], snow:[],
+  npcState: {
+    giuStage:0, tilinUnlocked:false,
+    aleDone:false, robDone:false,
+    choReq:false, choGiven:false, choGone:false,
+  },
+  treeW:64, treeH:96,
+  NPC_H: 96,
+  ALE_COLOR: '#ff80c0',
+
+  enter(){
+    gameFade = 1;
+    this.colliders=[]; this.trees=[]; this.stalls=[]; this.npcs=[]; this.snow=[];
+    const ts = this._treeSize(); this.treeW = ts.w; this.treeH = ts.h;
+    const pos = [];
+    for (let x=0;x<=this.WORLD_W-this.treeW;x+=this.treeW){ pos.push({x,y:0}); pos.push({x,y:this.WORLD_H-this.treeH}); }
+    for (let y=this.treeH;y<=this.WORLD_H-this.treeH*2;y+=this.treeH*0.85){ pos.push({x:0,y}); pos.push({x:this.WORLD_W-this.treeW,y}); }
+    const inner = [{x:160,y:200},{x:280,y:700},{x:900,y:700},{x:1050,y:420},{x:120,y:560},{x:860,y:160},{x:420,y:780},{x:720,y:820}];
+    inner.forEach(p=>pos.push(p));
+    pos.forEach(p=>{
+      this.trees.push({x:p.x,y:p.y,w:this.treeW,h:this.treeH});
+      this.colliders.push({ x:p.x+this.treeW*0.28, y:p.y+this.treeH*0.68, w:this.treeW*0.44, h:this.treeH*0.32 });
+    });
+    this.colliders.push({ x:this.house.x, y:this.house.y+this.house.h*0.30, w:this.house.w, h:this.house.h*0.70 });
+    const st = [
+      {x:260,y:160,w:100,h:80},{x:500,y:160,w:100,h:80},{x:780,y:160,w:100,h:80},
+      {x:260,y:680,w:100,h:80},{x:500,y:680,w:100,h:80},{x:780,y:680,w:100,h:80},
+    ];
+    st.forEach(s=>{ this.stalls.push(s); this.colliders.push({x:s.x,y:s.y,w:s.w,h:s.h}); });
+    const defs = [
+      {key:'giu',   mx:340, my:280, sprite:'giu',      name:'giu',          frame:'#00ff00'},
+      {key:'tilin', mx:460, my:280, sprite:'tilin_giu',name:'tilín de giu', frame:'#00ff00'},
+      {key:'ale',   mx:340, my:520, sprite:'ale',      name:'Ale',          frame:this.ALE_COLOR},
+      {key:'rob',   mx:460, my:520, sprite:'rob',      name:'Rob',          frame:'#ff0000'},
+      {key:'cho',   mx:740, my:280, sprite:'cho_anota',name:'Cho anota',    frame:'#ffffff'},
+    ];
+    this.npcs = defs.map(d => ({
+      key:d.key, x:d.mx, y:d.my,
+      sprite:d.sprite, name:d.name, frame:d.frame,
+    }));
+    this.npcs.forEach(n=>{
+      const bw=40, bh=20;
+      this.colliders.push({ x:n.x-bw/2, y:n.y-bh, w:bw, h:bh });
+    });
+    this.player = { x:640, y:520, dir:'down', moving:false, frame:0, animT:0, speed:150 };
+    for (let i=0;i<90;i++) this.snow.push({ x:Math.random()*W, y:Math.random()*H, sp:18+Math.random()*35, sz:1+Math.random()*2.5, dr:Math.random()*24-12 });
+  },
+  _treeSize(){
+    const img = IMG.tree;
+    if (!img || !img.width) return {w:64, h:96};
+    const h = 96; let w = img.width*(h/img.height);
+    if (w>128) w=128;
+    return {w,h};
+  },
+  update(dt){
+    const p = this.player;
+    let mx=0, my=0;
+    if (!Dialog.active && !invOpen){
+      if (keys.left) mx-=1; if (keys.right) mx+=1;
+      if (keys.up) my-=1; if (keys.down) my+=1;
+      if (joyActive){
+        if (Math.abs(joyX)>0.25) mx+=joyX;
+        if (Math.abs(joyY)>0.25) my+=joyY;
+      }
+    }
+    const mag = Math.hypot(mx,my);
+    if (mag>1){ mx/=mag; my/=mag; }
+    if (mag>0.1){
+      p.moving=true;
+      if (Math.abs(mx)>Math.abs(my)) p.dir = mx>0?'right':'left';
+      else p.dir = my>0?'down':'up';
+    } else p.moving=false;
+    const sp = p.speed*dt/1000;
+    const dx = mx*sp, dy = my*sp;
+    if (dx!==0){ const nx = p.x+dx; if (!this._collide(nx, p.y)) p.x = nx; }
+    if (dy!==0){ const ny = p.y+dy; if (!this._collide(p.x, ny)) p.y = ny; }
+    if (p.moving){ p.animT+=dt; if (p.animT>=140){ p.animT=0; p.frame=1-p.frame; } }
+    else { p.animT=0; p.frame=0; }
+    for (const s of this.snow){
+      s.y += s.sp*dt/1000; s.x += s.dr*dt/1000;
+      if (s.y>H){ s.y=-4; s.x=Math.random()*W; }
+      if (s.x<-4) s.x=W+4; if (s.x>W+4) s.x=-4;
+    }
+    if (edge.a && !Dialog.active && !invOpen){
+      for (const npc of this.npcs){
+        if (npc.key==='cho' && this.npcState.choGone) continue;
+        if (Math.hypot(npc.x-p.x, npc.y-p.y) < 70){ this._talkTo(npc); return; }
+      }
+      const doorX = this.house.x + this.house.w*0.5;
+      const doorY = this.house.y + this.house.h*0.98;
+      if (Math.hypot(doorX-p.x, doorY-p.y) < 70){ this._door(); return; }
+    }
+  },
+  _collide(px, py){
+    const bw=24, bh=14;
+    const box = { x:px-bw/2, y:py-bh, w:bw, h:bh };
+    if (box.x<0||box.y<0||box.x+box.w>this.WORLD_W||box.y+box.h>this.WORLD_H) return true;
+    for (const c of this.colliders){
+      if (box.x<c.x+c.w && box.x+box.w>c.x && box.y<c.y+c.h && box.y+box.h>c.y) return true;
+    }
+    return false;
+  },
+  _talkTo(npc){
+    if (npc.key==='giu'){ this._giuDialog(); }
+    else if (npc.key==='tilin'){ this._tilinDialog(); }
+    else if (npc.key==='ale'){ this._aleDialog(); }
+    else if (npc.key==='rob'){ this._robDialog(); }
+    else if (npc.key==='cho'){ this._choDialog(); }
+  },
+  _giuDialog(){
+    const st = this.npcState;
+    const green = '#00ff00';
+    if (st.giuStage === 0){
+      Dialog.open([
+        D('OLAAAAAAAAAAAAAAA', { name:'giu', color:green, shake:true }),
+        D('Feliz navidad Ronie\'s', { name:'giu', color:green }),
+        D('No tengo mucho que decir ya que solo soy un personaje de un juego aquí pero si fuera la real te diría cosas bonitas y así', { name:'giu', color:green }),
+        D('Mi tilín creo que sí tiene algo bonito que decirte habla con el', { name:'giu', color:green }),
+      ], ()=>{ st.giuStage = 1; st.tilinUnlocked = true; });
+    } else if (st.giuStage === 1){
+      Dialog.open([
+        D('Feliz navidad Ronie\'s', { name:'giu', color:green }),
+      ]);
+    } else if (st.giuStage === 2){
+      Dialog.open([
+        D('Bueno tampoco era tan importante', { name:'giu', color:green }),
+      ], ()=>{ st.giuStage = 3; });
+    } else {
+      Dialog.open([
+        D('feliz navidad Ronie\'s', { name:'giu', color:green }),
+      ]);
+    }
+  },
+  _tilinDialog(){
+    if (!this.npcState.tilinUnlocked){
+      Dialog.open([ D('...', { name:'tilín de giu', color:'#00ff00' }) ]);
+      return;
+    }
+    const giuNpc = this.npcs.find(n=>n.key==='giu');
+    const tilinNpc = this.npcs.find(n=>n.key==='tilin');
+    if (giuNpc && tilinNpc){ giuNpc.sprite = 'giu_lado'; }
+    Dialog.open([
+      D('calma travesti', { name:'tilín de giu', color:'#00ff00' })
+    ], ()=>{
+      if (giuNpc){ giuNpc.sprite = 'giu'; }
+      if (this.npcState.giuStage === 1) this.npcState.giuStage = 2;
+      this._checkChoReq();
+    });
+  },
+  _aleDialog(){
+    const st = this.npcState;
+    const green=this.ALE_COLOR, red='#ff0000';
+    if (!st.aleDone){
+      Dialog.open([
+        D('OLAAAAAAAAAAAAAAAAAAAAAAA', { name:'Ale', color:green, shake:true }),
+        D(' AMIGO OLA', { name:'Ale', color:green, shake:true }),
+        D('feliz navidad amigo hace mucho frío ni siquiera debería nevar amigo', { name:'Ale', color:green }),
+        D('Estamos en latam y de barrios bajos esto es imposible pero hey', { name:'Ale', color:green }),
+        D('Lo importante que es navidad amigo espero que me regales algo', { name:'Ale', color:green }),
+        D('Yo está navidad solo con su amistad soy feliz y para nada estoy siendo manipulado por ser npc de un juego', { name:'Ale', color:green }),
+        D('Además aquí estoy salvado aquí no me pueden hacer bullying lero lero', { name:'Ale', color:green }),
+        D('*Risas de gordo*', { name:'Rob', color:red }),
+        D('DEJA DE REIRTE', { name:'Ale', color:green, shake:true }),
+      ], ()=>{ st.aleDone = true; this._checkChoReq(); });
+    } else {
+      Dialog.open([
+        D('Si te vas a reír de mi está bien amigo yo igual te quiero', { name:'Ale', color:green }),
+        D('Espero pases una feliz navidad', { name:'Ale', color:green }),
+      ]);
+    }
+  },
+  _robDialog(){
+    const st = this.npcState;
+    const red='#ff0000', green=this.ALE_COLOR;
+    if (!st.robDone){
+      Dialog.open([
+        D('Feliz navidad Ronie\'s espero la pases muy bien la verdad no sé que diría rob x\'d ni le pregunté y si soy Enma hablando desde rob', { name:'Rob', color:red }),
+        D('en fin imagina algo que te diría rob para navidad buuu', { name:'Rob', color:red }),
+      ], ()=>{ st.robDone = true; this._checkChoReq(); });
+    } else {
+      Dialog.open([
+        D('Oye no me presiones no se que diría rob', { name:'Rob', color:red }),
+        D('Probablemente hablaría sobre gordos', { name:'Ale', color:green }),
+        D(' E velda', { name:'Rob', color:red }),
+      ]);
+    }
+  },
+  _checkChoReq(){
+    const st = this.npcState;
+    st.choReq = st.giuStage >= 2 && st.aleDone && st.robDone;
+  },
+  _choDialog(){
+    const st = this.npcState;
+    const white='#ffffff';
+    if (st.choGone) return;
+    if (!st.choReq){
+      Dialog.open([
+        D('Espera estoy anotando.......', { name:'Cho anota', color:white }),
+        D('aún me falta varias cosas que anotar deberías hablar con los demás para terminar de anotar', { name:'Cho anota', color:white }),
+      ]);
+      return;
+    }
+    if (!st.choGiven){
+      Dialog.open([
+        D('Ya casi termino.........', { name:'Cho anota', color:white }),
+        D('Listo ya anoté KKKKKKKK', { name:'Cho anota', color:white, shake:true }),
+        D('CHO ANOTO', { name:'Cho anota', color:white, shake:true }),
+        D('ten esto te servirá de alguna forma más adelante', { name:'Cho anota', color:white }),
+        D('No soy experto en tramas no me juzgues', { name:'Cho anota', color:white }),
+      ], ()=>{
+        st.choGiven = true;
+        addItem({...ITEMS.nota});
+      });
+    } else {
+      Dialog.open([
+        D('KKKKKKKKKKKKKKKKK', { name:'Cho anota', color:white, shake:true }),
+        D('Sigo anotando pero de igual manera ya cumplí mi función aquí', { name:'Cho anota', color:white }),
+        D('Es hora de irme de este plano existencial', { name:'Cho anota', color:white }),
+      ], ()=>{
+        st.choGone = true;
+        const choNpc = this.npcs.find(n=>n.key==='cho');
+        if (choNpc) choNpc.fading = true;
+      });
+    }
+  },
+  _door(){
+    const has = inventoryHasNota();
+    if (!has){
+      Dialog.open([
+        D('está casa está más fría que las demás y no hablo de temperatura', { mental:true }),
+        D('una aura inquietante emana de esta casa', { mental:true }),
+        D('la puerta no tiene cerradura propia', { mental:true }),
+        D('debe haber otra manera de abrirla....', { mental:true }),
+      ]);
+      return;
+    }
+    Dialog.open([
+      D('El ambiente frío te destroza la piel y la nota te congela las manos', { mental:true }),
+    ], ()=>{
+      Dialog.showChoice('¿Quieres leer la nota?', [
+        { label:'Sí', cb:()=>{
+          Dialog.open([
+            D('A pesar de todo la relación se a mantenido después de tantos contratiempos', { mental:true }),
+            D('Estoy agradecido y hasta me siento bendecido', { mental:true }),
+            D('Espero este sentimiento perdure.......', { mental:true }),
+            D('La nota se empieza a desgastar y decides parar de leer', { }),
+          ], ()=>{
+            setScene('gray_room');
+          });
+        }},
+        { label:'No', cb:()=>{
+          Dialog.open([
+            D('Bruh solo lee la nota', { mental:true }),
+          ]);
+        }}
+      ]);
+    });
+  },
+  draw(){
+    const camX = Math.max(0, Math.min(this.WORLD_W - W, this.player.x - W/2));
+    const camY = Math.max(0, Math.min(this.WORLD_H - H, this.player.y - H/2));
+    ctx.save(); ctx.translate(-camX, -camY);
+    ctx.fillStyle='#e4eef8'; ctx.fillRect(camX, camY, W, H);
+    ctx.fillStyle='#c8d4e0';
+    ctx.fillRect(camX, 448, W, 64);
+    ctx.fillRect(608, camY, 64, H);
+    const list = [];
+    this.trees.forEach(t=>list.push({y:t.y+t.h, fn:()=>this._drawTree(t)}));
+    this.stalls.forEach(s=>list.push({y:s.y+s.h, fn:()=>this._drawStall(s)}));
+    list.push({y:this.house.y+this.house.h, fn:()=>this._drawHouse()});
+    this.npcs.forEach(n=>{
+      if (n.fading) n._fade = (n._fade||1) - 0.015;
+      if (n.fading && n._fade <= 0) return;
+      list.push({y:n.y, fn:()=>this._drawNpc(n)});
+    });
+    list.push({y:this.player.y, fn:()=>this._drawPlayer()});
+    list.sort((a,b)=>a.y-b.y);
+    list.forEach(o=>o.fn());
+    ctx.restore();
+    ctx.fillStyle='#fff';
+    for (const s of this.snow) ctx.fillRect(s.x, s.y, s.sz, s.sz);
+  },
+  _drawTree(t){
+    const img = IMG.tree;
+    if (img && img.width) ctx.drawImage(img, t.x, t.y, t.w, t.h);
+    else {
+      ctx.fillStyle='#5a3a1b'; ctx.fillRect(t.x+t.w*0.4, t.y+t.h*0.65, t.w*0.2, t.h*0.35);
+      ctx.fillStyle='#1f6a2a'; ctx.beginPath();
+      ctx.moveTo(t.x+t.w/2, t.y); ctx.lineTo(t.x+t.w, t.y+t.h*0.7); ctx.lineTo(t.x, t.y+t.h*0.7); ctx.closePath(); ctx.fill();
+    }
+  },
+  _drawStall(s){
+    const x=s.x, y=s.y, w=s.w, h=s.h;
+    ctx.fillStyle='#8a5a2b'; ctx.fillRect(x, y+h*0.42, w, h*0.58);
+    ctx.strokeStyle='#000'; ctx.lineWidth=3; ctx.strokeRect(x, y+h*0.42, w, h*0.58);
+    const stripes=6, sw=w/stripes;
+    for (let i=0;i<stripes;i++){
+      ctx.fillStyle = (i%2===0)?'#d03030':'#f0f0f0';
+      ctx.fillRect(x+i*sw, y, sw, h*0.34);
+    }
+    ctx.strokeRect(x, y, w, h*0.34);
+    ctx.fillStyle='#5a3a1b'; ctx.fillRect(x, y+h*0.34, 4, h*0.66); ctx.fillRect(x+w-4, y+h*0.34, 4, h*0.66);
+  },
+  _drawHouse(){
+    const h=this.house, x=h.x, y=h.y, w=h.w, hh=h.h;
+    ctx.fillStyle='#000';
+    ctx.beginPath(); ctx.moveTo(x-10, y+hh*0.32); ctx.lineTo(x+w/2, y); ctx.lineTo(x+w+10, y+hh*0.32); ctx.closePath(); ctx.fill();
+    ctx.fillStyle='#fff'; ctx.fillRect(x, y+hh*0.32, w, hh*0.68);
+    ctx.strokeStyle='#000'; ctx.lineWidth=4; ctx.strokeRect(x, y+hh*0.32, w, hh*0.68);
+    ctx.fillStyle='#000'; ctx.fillRect(x+w*0.40, y+hh*0.58, w*0.20, hh*0.42);
+    ctx.fillStyle='#000'; ctx.fillRect(x+w*0.12, y+hh*0.44, w*0.16, hh*0.16);
+    ctx.fillRect(x+w*0.72, y+hh*0.44, w*0.16, hh*0.16);
+    ctx.fillStyle='#fff'; ctx.fillRect(x+w*0.12+4, y+hh*0.44+4, w*0.16-8, hh*0.16-8);
+    ctx.fillRect(x+w*0.72+4, y+hh*0.44+4, w*0.16-8, hh*0.16-8);
+  },
+  _drawNpc(n){
+    const img = IMG[n.sprite];
+    const targetH = this.NPC_H;
+    const targetW = targetH * 0.75;
+    ctx.save();
+    if (n.fading){ ctx.globalAlpha = Math.max(0, n._fade||1); }
+    if (img && img.width){
+      const w = img.width*(targetH/img.height);
+      ctx.drawImage(img, n.x - w/2, n.y - targetH, w, targetH);
+    } else {
+      ctx.fillStyle = n.frame;
+      ctx.fillRect(n.x-targetW/2, n.y-targetH, targetW, targetH);
+      ctx.fillStyle='#000'; ctx.font='14px monospace'; ctx.textAlign='center';
+      ctx.fillText(n.name||'?', n.x, n.y-targetH/2);
+    }
+    ctx.restore();
+  },
+  _drawPlayer(){
+    const p = this.player;
+    let spr;
+    if (!p.moving) spr = IMG.ronie_idle;
+    else {
+      if (p.dir==='down') spr = p.frame===0?IMG.ronie_down:IMG.ronie_down2;
+      else if (p.dir==='up') spr = p.frame===0?IMG.ronie_up:IMG.ronie_up2;
+      else if (p.dir==='left') spr = p.frame===0?IMG.ronie_left:IMG.ronie_left2;
+      else spr = p.frame===0?IMG.ronie_right:IMG.ronie_right2;
+    }
+    const targetH = 56;
+    if (spr && spr.width){
+      const w = spr.width*(targetH/spr.height);
+      ctx.drawImage(spr, p.x-w/2, p.y-targetH, w, targetH);
+    } else {
+      ctx.fillStyle='#fff'; ctx.fillRect(p.x-20, p.y-56, 40, 56);
+    }
+  }
+};
+scenes.fair = FAIR;
+
+/* ================== GRAY ROOM ================== */
+const GRAY = {
+  WORLD_W: 900, WORLD_H: 600,
+  player:null, ronies:[],
+  count:0, eventStarted:false, empty:false,
+  RONIE_DIALOGS: [
+    'No eres yo','Espacio nulo','No deberías estar aquí aún','Yo no soy tu',
+    'Debiste quedarte afuera','El pronto vendrá','Ni si quiera intentes retarlo',
+    'Te mueves distinto','Tienes algo peculiar, no entiendo que puede ser','tienes alma.......'
+  ],
+  enter(params){
+    stopMusic();
+    const skipRonies = params && params.skipRonies;
+    if (!skipRonies){
+      this.empty = false;
+      this.count = 0;
+      this.eventStarted = false;
+      this.player = { x:450, y:450, dir:'up', moving:false, frame:0, animT:0, speed:150 };
+      this.ronies = [];
+      const positions = [
+        {x:120,y:120},{x:300,y:100},{x:600,y:120},{x:780,y:140},
+        {x:150,y:300},{x:750,y:300},{x:200,y:480},{x:720,y:480},
+        {x:450,y:150},{x:450,y:520},
+      ];
+      const dirs = ['down','up','left','right'];
+      for (const p of positions){
+        this.ronies.push({
+          x:p.x, y:p.y, dir:dirs[Math.floor(Math.random()*4)],
+          moving:true, frame:0, animT:0, speed:40+Math.random()*40,
+          stopped:false, black:false, changeDirT:0,
+        });
+      }
+    } else {
+      this.empty = true;
+      this.ronies = [];
+      this.count = 0;
+      this.eventStarted = false;
+      this.player = { x:450, y:450, dir:'right', moving:false, frame:0, animT:0, speed:150 };
+    }
+  },
+  update(dt){
+    const p = this.player;
+    let mx=0, my=0;
+    if (!Dialog.active && !invOpen){
+      if (keys.left) mx-=1; if (keys.right) mx+=1;
+      if (keys.up) my-=1; if (keys.down) my+=1;
+      if (joyActive){
+        if (Math.abs(joyX)>0.25) mx+=joyX;
+        if (Math.abs(joyY)>0.25) my+=joyY;
+      }
+    }
+    const mag = Math.hypot(mx,my);
+    if (mag>1){ mx/=mag; my/=mag; }
+    if (mag>0.1){
+      p.moving=true;
+      if (Math.abs(mx)>Math.abs(my)) p.dir = mx>0?'right':'left';
+      else p.dir = my>0?'down':'up';
+    } else p.moving=false;
+    const sp = p.speed*dt/1000;
+    const nx = p.x + mx*sp, ny = p.y + my*sp;
+    if (nx > 30 && nx < (this.empty ? this.WORLD_W+400 : this.WORLD_W-30)) p.x = nx;
+    if (ny > 30 && ny < this.WORLD_H-30) p.y = ny;
+    if (p.moving){ p.animT+=dt; if (p.animT>=140){ p.animT=0; p.frame=1-p.frame; } }
+    else { p.animT=0; p.frame=0; }
+
+    if (!this.empty){
+      for (const r of this.ronies){
+        if (r.stopped) continue;
+        const s = r.speed*dt/1000;
+        if (r.dir==='up') r.y -= s;
+        else if (r.dir==='down') r.y += s;
+        else if (r.dir==='left') r.x -= s;
+        else r.x += s;
+        if (r.x < 60){ r.x=60; r.dir='right'; }
+        if (r.x > this.WORLD_W-60){ r.x=this.WORLD_W-60; r.dir='left'; }
+        if (r.y < 60){ r.y=60; r.dir='down'; }
+        if (r.y > this.WORLD_H-60){ r.y=this.WORLD_H-60; r.dir='up'; }
+        r.changeDirT += dt;
+        if (r.changeDirT > 1500 + Math.random()*1500){
+          r.changeDirT = 0;
+          r.dir = ['up','down','left','right'][Math.floor(Math.random()*4)];
+        }
+      }
+    }
+
+    if (edge.a && !Dialog.active && !this.eventStarted && !this.empty){
+      for (const r of this.ronies){
+        if (Math.hypot(r.x-p.x, r.y-p.y) < 60){
+          this._ronieTalk(r); return;
+        }
+      }
+    }
+    if (this.empty && p.x > this.WORLD_W - 40){
+      setScene('black_path');
+    }
+  },
+  _ronieTalk(r){
+    r.stopped = true;
+    const line = this.RONIE_DIALOGS[this.count] || 'tienes alma.......';
+    this.count++;
+    if (this.count === 10){
+      this.eventStarted = true;
+      for (const rr of this.ronies){ rr.black = true; rr.stopped = true; }
+    }
+    Dialog.open([
+      D(line, { })
+    ], ()=>{
+      if (this.count >= 10 && this.eventStarted){
+        this._startEvent();
+      }
+    });
+  },
+  _startEvent(){ setScene('gray_event'); },
+  draw(){
+    const camX = Math.max(0, Math.min(this.WORLD_W - W, this.player.x - W/2));
+    const camY = Math.max(0, Math.min(this.WORLD_H - H, this.player.y - H/2));
+    ctx.save(); ctx.translate(-camX, -camY);
+    ctx.fillStyle='#808080'; ctx.fillRect(camX, camY, W, H);
+    const list = [];
+    if (!this.empty){
+      this.ronies.forEach(r=>list.push({y:r.y, fn:()=>this._drawRonie(r)}));
+    }
+    list.push({y:this.player.y, fn:()=>this._drawPlayer()});
+    list.sort((a,b)=>a.y-b.y);
+    list.forEach(o=>o.fn());
+    ctx.restore();
+  },
+  _drawRonie(r){
+    let spr;
+    if (!r.moving) spr = IMG.ronie_idle;
+    else {
+      if (r.dir==='down') spr = r.frame===0?IMG.ronie_down:IMG.ronie_down2;
+      else if (r.dir==='up') spr = r.frame===0?IMG.ronie_up:IMG.ronie_up2;
+      else if (r.dir==='left') spr = r.frame===0?IMG.ronie_left:IMG.ronie_left2;
+      else spr = r.frame===0?IMG.ronie_right:IMG.ronie_right2;
+    }
+    const targetH = 56;
+    if (r.black){
+      const w = (spr && spr.width) ? spr.width*(targetH/spr.height) : 40;
+      ctx.fillStyle='#000';
+      ctx.fillRect(r.x-w/2, r.y-targetH, w, targetH);
+    } else {
+      if (spr && spr.width){
+        const w = spr.width*(targetH/spr.height);
+        ctx.drawImage(spr, r.x-w/2, r.y-targetH, w, targetH);
+      } else {
+        ctx.fillStyle='#fff'; ctx.fillRect(r.x-20, r.y-56, 40, 56);
+      }
+    }
+  },
+  _drawPlayer(){
+    const p = this.player;
+    let spr;
+    if (!p.moving) spr = IMG.ronie_idle;
+    else {
+      if (p.dir==='down') spr = p.frame===0?IMG.ronie_down:IMG.ronie_down2;
+      else if (p.dir==='up') spr = p.frame===0?IMG.ronie_up:IMG.ronie_up2;
+      else if (p.dir==='left') spr = p.frame===0?IMG.ronie_left:IMG.ronie_left2;
+      else spr = p.frame===0?IMG.ronie_right:IMG.ronie_right2;
+    }
+    const targetH = 56;
+    if (spr && spr.width){
+      const w = spr.width*(targetH/spr.height);
+      ctx.drawImage(spr, p.x-w/2, p.y-targetH, w, targetH);
+    } else {
+      ctx.fillStyle='#fff'; ctx.fillRect(p.x-20, p.y-56, 40, 56);
+    }
+  }
+};
+scenes.gray_room = GRAY;
+
+/* ================== GRAY EVENT ================== */
+const GRAY_EVENT = {
+  timer:0, phase:0,
+  enter(){ this.timer=0; this.phase=0; },
+  update(dt){
+    this.timer += dt;
+    if (this.phase === 0 && this.timer > 3000){
+      this.phase = 1;
+      Dialog.open([
+        D('Sabía que no eras como los demás', { name:'???', color:'#ffffff' }),
+        D('De alguna manera me siento halagado', { name:'???', color:'#ffffff' }),
+        D('Esto será divertido.......', { name:'???', color:'#ffffff' }),
+      ], ()=>{
+        setScene('gray_room', { skipRonies: true });
+      });
+    }
+  },
+  draw(){
+    ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+  }
+};
+scenes.gray_event = GRAY_EVENT;
+
+/* ================== BLACK PATH ================== */
+const BLACK = {
+  player:null, tumbaTried:false, tumba:null, coldAppeared:false,
+  enter(){
+    this.player = { x:60, y:300, dir:'right', moving:false, frame:0, animT:0, speed:150 };
+    this.tumbaTried = false;
+    this.tumba = { x:560, y:300, gone:false };
+    this.coldAppeared = false;
+  },
+  update(dt){
+    const p = this.player;
+    let mx=0, my=0;
+    if (!Dialog.active && !invOpen){
+      if (keys.left) mx-=1; if (keys.right) mx+=1;
+      if (keys.up) my-=1; if (keys.down) my+=1;
+      if (joyActive){
+        if (Math.abs(joyX)>0.25) mx+=joyX;
+        if (Math.abs(joyY)>0.25) my+=joyY;
+      }
+    }
+    const mag = Math.hypot(mx,my);
+    if (mag>1){ mx/=mag; my/=mag; }
+    if (mag>0.1){
+      p.moving=true;
+      if (Math.abs(mx)>Math.abs(my)) p.dir = mx>0?'right':'left';
+      else p.dir = my>0?'down':'up';
+    } else p.moving=false;
+    const sp = p.speed*dt/1000;
+    const nx = p.x + mx*sp;
+    const ny = p.y + my*sp;
+    if (nx > 20 && nx < 620) p.x = nx;
+    if (ny > 20 && ny < 460) p.y = ny;
+    if (p.moving){ p.animT+=dt; if (p.animT>=140){ p.animT=0; p.frame=1-p.frame; } }
+    else { p.animT=0; p.frame=0; }
+
+    if (edge.a && !Dialog.active && !this.tumbaTried){
+      if (Math.hypot(this.tumba.x - p.x, this.tumba.y - p.y) < 80 && !this.tumba.gone){
+        this._tumbaDialog();
+      }
+    }
+  },
+  _tumbaDialog(){
+    this.tumbaTried = true;
+    Dialog.open([
+      D(' Esta es una escena perturbadora', { mental:true }),
+      D(' Se supone que es un especial de navidad no un juego de terror', { mental:true }),
+    ], ()=>{
+      this.tumba.gone = true;
+      openDialogNextTick([
+        D('Así está mejor', { mental:true }),
+        D('A qué hora sale el boss?', { mental:true }),
+      ], ()=>{
+        this.coldAppeared = true;
+        setTimeout(()=>{
+          openDialogNextTick([
+            D(' oh...........', { mental:true }),
+          ], ()=>{
+            // Entrar a batalla: primero estática 0.6s
+            setScene('battle_static');
+            playMusic('battle');
+          });
+        }, 900);
+      });
+    });
+  },
+  draw(){
+    ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+    if (!this.tumba.gone){
+      const img = IMG.tumba;
+      if (img && img.width){
+        const h = 80; const w = img.width*(h/img.height);
+        ctx.drawImage(img, this.tumba.x - w/2, this.tumba.y - h, w, h);
+      } else {
+        ctx.fillStyle='#555'; ctx.fillRect(this.tumba.x-30, this.tumba.y-80, 60, 80);
+      }
+    }
+    if (this.coldAppeared){
+      const img = IMG.cold_hat;
+      if (img && img.width){
+        const h = 80; const w = img.width*(h/img.height);
+        ctx.drawImage(img, this.tumba.x - w/2, this.tumba.y - h, w, h);
+      }
+    }
+    const p = this.player;
+    let spr;
+    if (!p.moving) spr = IMG.ronie_idle;
+    else {
+      if (p.dir==='down') spr = p.frame===0?IMG.ronie_down:IMG.ronie_down2;
+      else if (p.dir==='up') spr = p.frame===0?IMG.ronie_up:IMG.ronie_up2;
+      else if (p.dir==='left') spr = p.frame===0?IMG.ronie_left:IMG.ronie_left2;
+      else spr = p.frame===0?IMG.ronie_right:IMG.ronie_right2;
+    }
+    const targetH=56;
+    if (spr && spr.width){
+      const w = spr.width*(targetH/spr.height);
+      ctx.drawImage(spr, p.x-w/2, p.y-targetH, w, targetH);
+    }
+  }
+};
+scenes.black_path = BLACK;
+
+/* ================== BATTLE STATIC (0.6s antes de la batalla) ================== */
+const BATTLE_STATIC = {
+  t:0,
+  enter(){ this.t=0; playStaticSound(); },
+  update(dt){
+    this.t += dt;
+    if (this.t > 600){
+      setScene('battle');
+    }
+  },
+  draw(){
+    const img = ctx.createImageData(W, H);
+    for (let i=0;i<W*H;i++){
+      const v = Math.random()*255;
+      img.data[i*4] = v;
+      img.data[i*4+1] = v;
+      img.data[i*4+2] = v;
+      img.data[i*4+3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+};
+scenes.battle_static = BATTLE_STATIC;
+
+/* ================== BATTLE ================== */
+const BATTLE = {
+  bossHP:200, bossMaxHP:200, playerHP:100, playerMaxHP:100,
+  phase:'text',
+  currentText:'', charIdx:0, timer:0,
+  menuIdx:0, actIdx:0, itemIdx:0,
+  bossAnimT:0, bossSprite:'frost1',
+  dodgeTimer:0, dodgeType:null, dodgeProjectiles:[], dodgeSoul:null,
+  dodgeInvuln:0, dodgeShield:null,
+  fightBarT:0,
+  battleOver:false,
+  _t:0,
+  _hpShakeBoss:0, _hpShakePlayer:0,
+  _bossFlash:0,           // flash blanco/azul al recibir daño
+  _playerGreenFlash:0,    // flash verde al ganar HP
+  _dmgNumbers:[],
+  _dyingTimer:0, _dying:false,
+  _bossDeathStarted:false,
+
+  texts: {
+    tier100: ['El ambiente se pone cada vez más frío','Evitas morirte de cringe','No se que más poner aquí lol '],
+    tier75: ['En ambiente se puso aún más frío','Las manos se te entumecen','Empiezas a olvidar que comiste ayer','Empiezas a hacerle bullying a Ale sin razón alguna'],
+    tier50: ['Es un buen momento para rezar','Fuerza leona','Se ha puesto más agresivo','Te ves bien'],
+    tier20: ['Aumento demasiado su defensa','Los ataques físicos son menos efectivos'],
+    tier10: ['A este punto es imposible matarlo con fuerza física']
+  },
+
+  enter(){
+    this.bossHP=200; this.bossMaxHP=200;
+    this.playerHP=100; this.playerMaxHP=100;
+    this.phase='text'; this.menuIdx=0;
+    this.bossAnimT=0; this.bossSprite='frost1';
+    this.dodgeType=null; this.dodgeProjectiles=[]; this.dodgeSoul=null;
+    this.dodgeInvuln=0; this.dodgeShield=null;
+    this.battleOver=false;
+    this._hpShakeBoss=0; this._hpShakePlayer=0;
+    this._bossFlash=0; this._playerGreenFlash=0;
+    this._dmgNumbers=[];
+    this._dying=false; this._dyingTimer=0;
+    this._bossDeathStarted=false;
+    this._t=0;
+    this._nextText();
+  },
+
+  _getTier(){
+    if (this.bossHP <= this.bossMaxHP*0.10) return 'tier10';
+    if (this.bossHP <= this.bossMaxHP*0.20) return 'tier20';
+    if (this.bossHP <= this.bossMaxHP*0.50) return 'tier50';
+    if (this.bossHP <= this.bossMaxHP*0.75) return 'tier75';
+    return 'tier100';
+  },
+  _nextText(){
+    const tier = this._getTier();
+    const pool = this.texts[tier] || this.texts.tier100;
+    this.currentText = pool[Math.floor(Math.random()*pool.length)];
+    this.charIdx = 0; this.timer = 0;
+    this.phase = 'text';
+  },
+
+  _spawnDmgNumber(x, y, val, isPlayer){
+    this._dmgNumbers.push({
+      x, y, text: String(val),
+      color: isPlayer ? '#ff4040' : '#ffd040',
+      t: 0, vy: -50
+    });
+  },
+
+  _healPlayer(amount){
+    const before = this.playerHP;
+    this.playerHP = Math.min(this.playerMaxHP, this.playerHP + amount);
+    if (this.playerHP > before){
+      this._playerGreenFlash = 400;
+    }
+  },
+
+  update(dt){
+    this._t += dt;
+    this.bossAnimT += dt;
+    if (this.bossAnimT >= 1000){
+      this.bossAnimT = 0;
+      this.bossSprite = (this.bossSprite==='frost1')?'frost2':'frost1';
+    }
+    if (this._hpShakeBoss > 0) this._hpShakeBoss -= dt;
+    if (this._hpShakePlayer > 0) this._hpShakePlayer -= dt;
+    if (this._bossFlash > 0) this._bossFlash -= dt;
+    if (this._playerGreenFlash > 0) this._playerGreenFlash -= dt;
+    for (const n of this._dmgNumbers){ n.t += dt; n.y += n.vy * dt/1000; }
+    this._dmgNumbers = this._dmgNumbers.filter(n => n.t < 900);
+
+    if (this._dying){
+      this._dyingTimer += dt;
+      if (this._dyingTimer > 1500){
+        setScene('death_static');
+      }
+      return;
+    }
+
+    if (Dialog.active) return;
+
+    if (this.phase === 'text'){
+      if (this.charIdx < this.currentText.length){
+        this.timer += dt;
+        while (this.timer >= 35 && this.charIdx < this.currentText.length){
+          this.timer -= 35; this.charIdx++;
+          if (this.currentText[this.charIdx-1] !== ' ') playBeep();
+        }
+      }
+      if (edge.a){
+        if (this.charIdx < this.currentText.length) this.charIdx = this.currentText.length;
+        else {
+          if (this._afterAction){ const cb = this._afterAction; this._afterAction=null; cb(); }
+          else { this.phase = 'menu'; this.menuIdx = 0; }
+        }
+      }
+    }
+    else if (this.phase === 'menu'){ this._handleMenuInput(); }
+    else if (this.phase === 'act'){ this._handleActInput(); }
+    else if (this.phase === 'item'){ this._handleItemInput(); }
+    else if (this.phase === 'fight'){
+      this.fightBarT += dt;
+      if (edge.a){
+        const barPos = Math.abs(Math.sin(this.fightBarT/500*Math.PI));
+        const center = 0.5;
+        const dist = Math.abs(barPos - center);
+        let dmg = Math.max(1, Math.round(20 * (1 - dist*2)));
+        let reduction = 0;
+        if (this.bossHP <= this.bossMaxHP*0.10) reduction = 0.95;
+        else if (this.bossHP <= this.bossMaxHP*0.20) reduction = 0.80;
+        const finalDmg = Math.max(0, Math.round(dmg * (1-reduction)));
+        this.bossHP -= finalDmg;
+        if (this.bossHP < 0) this.bossHP = 0;
+        if (finalDmg > 0){
+          this._hpShakeBoss = 600;
+          this._bossFlash = 400;
+          this._spawnDmgNumber(W/2, 90, finalDmg, false);
+          playHitSound();
+        }
+        // Si el boss muere → mismo efecto que leer la nota
+        if (this.bossHP <= 0 && !this._bossDeathStarted){
+          this._bossDeathStarted = true;
+          this.battleOver = true;
+          Dialog.open([
+            D('Empiezas a leer la nota........', { mental:true }),
+            D('Ronie............', { mental:true }),
+            D('Ale es', { mental:true }),
+          ], ()=>{
+            stopMusic();
+            setScene('static');
+          });
+          return;
+        }
+        this._startBossAttack();
+      }
+    }
+    else if (this.phase === 'dodge'){ this._updateDodge(dt); }
+  },
+
+  _handleMenuInput(){
+    let dx = 0;
+    if (keys.left) dx = -1; if (keys.right) dx = 1;
+    if (joyActive && Math.abs(joyX) > 0.4) dx = joyX>0?1:-1;
+    if (dx !== 0){
+      const now = performance.now();
+      if (!this._menuMoveT || now - this._menuMoveT > 180){
+        this._menuMoveT = now;
+        this.menuIdx = (this.menuIdx + dx + 4) % 4;
+      }
+    }
+    if (edge.a){
+      if (this.menuIdx === 0){ this.phase='fight'; this.fightBarT=0; }
+      else if (this.menuIdx === 1){ this.phase='act'; this.actIdx=0; }
+      else if (this.menuIdx === 2){ this.phase='item'; this.itemIdx=0; }
+      else if (this.menuIdx === 3){
+        this.currentText = '* No puedes mostrar misericordia.';
+        this.charIdx = this.currentText.length;
+        this.phase = 'text';
+        this._afterAction = ()=>{ this._startBossAttack(); };
+      }
+    }
+  },
+  _handleActInput(){
+    let dy = 0;
+    if (keys.up) dy = -1; if (keys.down) dy = 1;
+    if (joyActive && Math.abs(joyY) > 0.4) dy = joyY>0?1:-1;
+    if (dy !== 0){
+      const now = performance.now();
+      if (!this._actMoveT || now - this._actMoveT > 180){
+        this._actMoveT = now;
+        this.actIdx = (this.actIdx + dy + 2) % 2;
+      }
+    }
+    if (edge.b){ this.phase = 'menu'; return; }
+    if (edge.a){
+      if (this.actIdx === 0){
+        this.currentText = 'el aspecto es abrumadoramente familiar pero no le das importancia';
+      } else {
+        this.currentText = 'no exactamente que esperabas que hiciera con esta opción....';
+      }
+      this.charIdx = 0; this.timer = 0;
+      this.phase = 'text';
+      this._afterAction = ()=>{ this._startBossAttack(); };
+    }
+  },
+  _handleItemInput(){
+    if (edge.b){ this.phase = 'menu'; return; }
+    if (edge.a){
+      if (!inventoryHasNota()){
+        this.currentText = '* No tienes ítems.';
+        this.charIdx = 0; this.timer = 0;
+        this.phase = 'text';
+        this._afterAction = ()=>{ this._startBossAttack(); };
+        return;
+      }
+      const pct = this.bossHP / this.bossMaxHP;
+      if (pct > 0.20){
+        this.currentText = 'Aún no es momento de usar esto ya que tiene usos limitados';
+        this.charIdx = 0; this.timer = 0;
+        this.phase = 'text';
+        this._afterAction = ()=>{ this._startBossAttack(); };
+      } else if (pct > 0.10){
+        this.currentText = 'Sientes que debes usarla pero aún es muy fuerte para que sea efectiva';
+        this.charIdx = 0; this.timer = 0;
+        this.phase = 'text';
+        this._afterAction = ()=>{ this._startBossAttack(); };
+      } else {
+        this.battleOver = true;
+        this._bossDeathStarted = true;
+        Dialog.open([
+          D('Empiezas a leer la nota........', { mental:true }),
+          D('Ronie............', { mental:true }),
+          D('Ale es', { mental:true }),
+        ], ()=>{
+          stopMusic();
+          setScene('static');
+        });
+      }
+    }
+  },
+
+  _startBossAttack(){
+    const pct = this.bossHP / this.bossMaxHP;
+    let pool;
+    if (pct > 0.75) pool = ['snow'];
+    else if (pct > 0.50) pool = ['snow', 'snow_spike'];
+    else pool = ['carousel', 'asgore', 'shield'];
+    this.dodgeType = pool[Math.floor(Math.random()*pool.length)];
+    this.dodgeTimer = 0;
+    this.dodgeProjectiles = [];
+    this.dodgeSoul = { x:320, y:300, w:16, h:16 };
+    this.dodgeInvuln = 0;
+    this.dodgeShield = null;
+    this.phase = 'dodge';
+    this.bossSprite = 'frost_special';
+    this._dodgeSpawnTimer = 0;
+    this._dodgeWarnings = [];
+    this._dodgeShieldT = 0;
+    this._dodgeWaves = 0;
+    this._dodgeAsgoreWaves = 0;
+    this._dodgeAsgoreWarnT = 0;
+    this._dodgeAsgoreFireT = 0;
+    this._dodgeAsgorePhase = 0;
+    this._dodgeCarouselWaveT = 0;
+    this._dodgeCarouselCenterT = 0;
+    this._dodgeCarouselCX = 320;
+    this._dodgeCarouselCY = 300;
+    this._dodgeDuration = (this.dodgeType === 'snow' || this.dodgeType === 'snow_spike') ? 6000 : 8500;
+    this._dodgeHealAcc = 0;
+  },
+
+  _damagePlayer(amount){
+    if (this._dying) return;
+    this.playerHP -= amount;
+    this._hpShakePlayer = 600;
+    this._spawnDmgNumber(this.dodgeSoul ? this.dodgeSoul.x : W/2, this.dodgeSoul ? this.dodgeSoul.y - 30 : 380, amount, true);
+    playHitSound();
+    if (this.playerHP <= 0){
+      this.playerHP = 0;
+      this._dying = true;
+      this._dyingTimer = 0;
+      stopMusic();
+    }
+  },
+
+  _updateDodge(dt){
+    if (this._dying) return;
+    this.dodgeTimer += dt;
+    const s = this.dodgeSoul;
+    const spd = 200 * dt/1000;
+    if (!Dialog.active && !invOpen){
+      if (keys.left) s.x -= spd;
+      if (keys.right) s.x += spd;
+      if (keys.up) s.y -= spd;
+      if (keys.down) s.y += spd;
+      if (joyActive){
+        s.x += joyX * 200 * dt/1000;
+        s.y += joyY * 200 * dt/1000;
+      }
+    }
+    const boxX=200, boxY=230, boxW=240, boxH=140;
+    s.x = Math.max(boxX+s.w/2, Math.min(boxX+boxW-s.w/2, s.x));
+    s.y = Math.max(boxY+s.h/2, Math.min(boxY+boxH-s.h/2, s.y));
+
+    if (this.dodgeInvuln > 0) this.dodgeInvuln -= dt;
+
+    this._dodgeSpawnTimer += dt;
+    const pct = this.bossHP / this.bossMaxHP;
+    const spdMult = (pct <= 0.20) ? 1.5 : (pct <= 0.50 ? 1.25 : 1.0);
+    const dmgMult = (pct <= 0.20) ? 1.5 : 1.0;
+    const rateMult = (pct > 0.75) ? 1.4 : (pct > 0.50 ? 1.3 : 1.0);
+    const dmgBase = { snow:10, snow_spike:15, carousel:10, asgore:15, shield:15 };
+    const dmg = Math.round((dmgBase[this.dodgeType]||10) * dmgMult);
+
+    if (this.dodgeType === 'snow' || this.dodgeType === 'snow_spike'){
+      if (this._dodgeSpawnTimer > (600 / (spdMult * rateMult))){
+        this._dodgeSpawnTimer = 0;
+        const px = boxX + 20 + Math.random()*(boxW-40);
+        this.dodgeProjectiles.push({ x:px, y:boxY-10, vx:0, vy:100*spdMult, w:14, h:14, img:'proyectil_copo', dmg });
+        const spikeChance = (this.dodgeType === 'snow_spike') ? 0.7 : 0.15;
+        if (Math.random() < spikeChance){
+          const sx = boxX + 20 + Math.random()*(boxW-40);
+          this.dodgeProjectiles.push({ x:sx, y:boxY-10, vx:0, vy:180*spdMult, w:10, h:24, img:'proyectil_picos', dmg:Math.round(15*dmgMult) });
+        }
+      }
+    }
+    else if (this.dodgeType === 'carousel'){
+      this._dodgeCarouselWaveT += dt;
+      this._dodgeCarouselCenterT += dt;
+      const t = this._dodgeCarouselCenterT / 1000;
+      this._dodgeCarouselCX = boxX + boxW/2 + Math.sin(t*0.9) * (boxW/2 - 60);
+      this._dodgeCarouselCY = boxY + boxH/2 + Math.cos(t*1.3) * (boxH/2 - 45);
+      if (this._dodgeCarouselWaveT > 2200 && this._dodgeWaves < 4){
+        this._dodgeCarouselWaveT = 0;
+        this._dodgeWaves++;
+        const N = 8;
+        for (let i=0;i<N;i++){
+          const ang = (i/N)*Math.PI*2;
+          this.dodgeProjectiles.push({
+            cx:this._dodgeCarouselCX, cy:this._dodgeCarouselCY,
+            ang, r:75, vr:-0.9, w:12, h:12, img:'proyectil_copo', dmg,
+            _orbit:true, _moveCx:true
+          });
+        }
+      }
+    }
+    else if (this.dodgeType === 'asgore'){
+      this._dodgeAsgoreWarnT += dt;
+      if (this._dodgeAsgorePhase === 0){
+        if (this._dodgeAsgoreWarnT > 650 && this._dodgeAsgoreWaves < 4){
+          this._dodgeAsgoreWarnT = 0;
+          this._dodgeAsgoreWaves++;
+          const zx = boxX + 30 + Math.random()*(boxW-60);
+          this._dodgeWarnings.push({
+            x:zx, y:boxY, w:14, h:boxH, t:0, dur:1000,
+            fired:0, nextFire:0
+          });
+        }
+        if (this._dodgeAsgoreWaves >= 4){
+          this._dodgeAsgorePhase = 1;
+          this._dodgeAsgoreFireT = 0;
+        }
+      } else {
+        for (const w of this._dodgeWarnings){
+          w.nextFire = (w.nextFire || 0) - dt;
+          if (w.nextFire <= 0 && w.fired < 8){
+            w.nextFire = 90;
+            w.fired++;
+            this.dodgeProjectiles.push({
+              x:w.x, y:boxY-10, vx:0, vy:420*spdMult, w:14, h:34,
+              img:'proyectil_picos', dmg:Math.round(15*dmgMult)
+            });
+          }
+        }
+        this._dodgeAsgoreFireT += dt;
+        const allFired = this._dodgeWarnings.every(w => w.fired >= 8);
+        if (allFired && this.dodgeProjectiles.length === 0 && this._dodgeAsgoreFireT > 2500){
+          this._dodgeAsgoreWaves = 5;
+        }
+      }
+    }
+    else if (this.dodgeType === 'shield'){
+      if (this._dodgeSpawnTimer > (500 / spdMult)){
+        this._dodgeSpawnTimer = 0;
+        const sx = boxX + 20 + Math.random()*(boxW-40);
+        this.dodgeProjectiles.push({ x:sx, y:boxY-10, vx:0, vy:150*spdMult, w:10, h:24, img:'proyectil_picos', dmg:Math.round(15*dmgMult) });
+      }
+      this._dodgeShieldT += dt;
+      if (!this.dodgeShield && this._dodgeShieldT > 1500){
+        const sx = boxX + 40 + Math.random()*(boxW-80);
+        const sy = boxY + 40 + Math.random()*(boxH-80);
+        this.dodgeShield = { x:sx, y:sy, r:40, t:0, life:2500 };
+        this._dodgeShieldT = 0;
+      }
+      if (this.dodgeShield && s){
+        const d = Math.hypot(s.x - this.dodgeShield.x, s.y - this.dodgeShield.y);
+        if (d < this.dodgeShield.r - 8){
+          this._dodgeHealAcc += dt;
+          if (this._dodgeHealAcc > 500){
+            this._dodgeHealAcc = 0;
+            const maxHeal = (pct <= 0.20) ? 40 : 30;
+            // curar con flash verde
+            if (this.playerHP < maxHeal){
+              this._healPlayer(10);
+              if (this.playerHP > maxHeal) this.playerHP = maxHeal;
+            }
+          }
+        }
+      }
+      if (this.dodgeShield){
+        this.dodgeShield.t += dt;
+        if (this.dodgeShield.t > this.dodgeShield.life) this.dodgeShield = null;
+      }
+    }
+
+    for (const p of this.dodgeProjectiles){
+      if (p._orbit){
+        if (p._moveCx){
+          p.cx = this._dodgeCarouselCX;
+          p.cy = this._dodgeCarouselCY;
+        }
+        p.ang += p.vr * dt/1000 * 3;
+        p.x = p.cx + Math.cos(p.ang) * p.r;
+        p.y = p.cy + Math.sin(p.ang) * p.r;
+        p.r -= 8 * dt/1000;
+      } else {
+        p.x += (p.vx||0) * dt/1000;
+        p.y += (p.vy||0) * dt/1000;
+      }
+    }
+    this.dodgeProjectiles = this.dodgeProjectiles.filter(p => !(p.y > boxY+boxH+40 || p.y < boxY-100 || p.x < boxX-40 || p.x > boxX+boxW+40 || (p.r !== undefined && p.r < 5)));
+
+    if (this.dodgeInvuln <= 0 && !this._dying){
+      let inShield = false;
+      if (this.dodgeShield && s){
+        if (Math.hypot(s.x - this.dodgeShield.x, s.y - this.dodgeShield.y) < this.dodgeShield.r - 6) inShield = true;
+      }
+      if (!inShield){
+        for (const p of this.dodgeProjectiles){
+          if (p._orbit){
+            if (Math.hypot(s.x - p.x, s.y - p.y) < 14){
+              this._damagePlayer(p.dmg || 10);
+              this.dodgeInvuln = 600;
+              break;
+            }
+          } else {
+            if (s.x - s.w/2 < p.x + p.w/2 && s.x + s.w/2 > p.x - p.w/2 &&
+                s.y - s.h/2 < p.y + p.h/2 && s.y + s.h/2 > p.y - p.h/2){
+              this._damagePlayer(p.dmg || 10);
+              this.dodgeInvuln = 600;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    for (const w of this._dodgeWarnings){ w.t += dt; }
+    this._dodgeWarnings = this._dodgeWarnings.filter(w => w.t < w.dur);
+
+    if (this.dodgeTimer > this._dodgeDuration){
+      this.dodgeProjectiles = [];
+      this.dodgeShield = null;
+      this._dodgeWarnings = [];
+      this.bossSprite = 'frost1';
+      this._nextText();
+      this._afterAction = null;
+    }
+  },
+
+  draw(){
+    // ===== FONDO CON ONDAS (estilo intro, borrosas, cian ↔ azul) =====
+    ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+    // Ondas de fondo — opacas y borrosas
+    const waveColorT = (Math.sin(this._t/1500) + 1) / 2; // 0 = cian, 1 = azul
+    const rC = Math.round(0 + waveColorT * 40);
+    const gC = Math.round(200 - waveColorT * 100);
+    const bC = Math.round(255 - waveColorT * 100);
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.filter = 'blur(3px)';
+    ctx.strokeStyle = `rgb(${rC},${gC},${bC})`;
+    ctx.lineWidth = 6;
+    const wc = 14;
+    for (let i=0;i<wc;i++){
+      const baseY = (H/(wc+1))*(i+1);
+      ctx.beginPath();
+      for (let x=0;x<=W;x+=8){
+        const y = baseY + Math.sin(x*0.015 + this._t/1000*1.3 + i*0.7)*12;
+        if (x===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // ===== BOSS =====
+    const imgBoss = IMG[this.bossSprite];
+    const floatY = Math.sin(this._t/700) * 6;
+    const bossShakeX = this._hpShakeBoss > 0 ? (Math.random()-0.5)*10 : 0;
+    const bossShakeY = this._hpShakeBoss > 0 ? (Math.random()-0.5)*10 : 0;
+    if (imgBoss && imgBoss.width){
+      const h = 150; const w = imgBoss.width*(h/imgBoss.height);
+      ctx.save();
+      ctx.translate(bossShakeX, bossShakeY);
+      // glow
+      const glow = ctx.createRadialGradient(W/2, 115+floatY, 20, W/2, 115+floatY, 160);
+      const glowBoost = this._bossFlash > 0 ? 0.7 : 0.38;
+      glow.addColorStop(0, `rgba(120,180,255,${glowBoost})`);
+      glow.addColorStop(0.6, `rgba(120,180,255,${glowBoost*0.4})`);
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(W/2-180, 20, 360, 240);
+      // boss sprite
+      ctx.drawImage(imgBoss, W/2 - w/2, 40 + floatY, w, h);
+      // flash blanco/azul al recibir daño
+      if (this._bossFlash > 0){
+        const fa = this._bossFlash / 400;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = fa * 0.8;
+        ctx.fillStyle = '#c0e0ff';
+        ctx.fillRect(W/2 - w/2, 40 + floatY, w, h);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // ===== HP BARS =====
+    const bossBarShakeX = this._hpShakeBoss > 0 ? (Math.random()-0.5)*10 : 0;
+    const bossBarShakeY = this._hpShakeBoss > 0 ? (Math.random()-0.5)*10 : 0;
+    const bossBarY = 210 + Math.sin(this._t/900) * 3;
+    ctx.save();
+    ctx.translate(bossBarShakeX, bossBarShakeY);
+    ctx.strokeStyle='#fff'; ctx.lineWidth=2;
+    ctx.strokeRect(20, bossBarY, 200, 14);
+    const bossPct = this.bossHP/this.bossMaxHP;
+    const bossGrad = ctx.createLinearGradient(22, 0, 220, 0);
+    bossGrad.addColorStop(0, '#ff2020');
+    bossGrad.addColorStop(0.5, '#ff8060');
+    bossGrad.addColorStop(1, '#ff2020');
+    ctx.fillStyle = bossGrad;
+    ctx.fillRect(22, bossBarY+2, 196 * bossPct, 10);
+    ctx.fillStyle='#fff'; ctx.font='12px "Courier New",monospace';
+    ctx.textAlign='left'; ctx.textBaseline='middle';
+    ctx.fillText('FROST KNITE', 22, bossBarY-10);
+    ctx.restore();
+
+    const plBarShakeX = this._hpShakePlayer > 0 ? (Math.random()-0.5)*10 : 0;
+    const plBarShakeY = this._hpShakePlayer > 0 ? (Math.random()-0.5)*10 : 0;
+    const plBarY = 210 + Math.sin(this._t/900 + 1) * 3;
+    ctx.save();
+    ctx.translate(plBarShakeX, plBarShakeY);
+    // Flash verde al ganar HP
+    if (this._playerGreenFlash > 0){
+      const ga = this._playerGreenFlash / 400;
+      ctx.save();
+      ctx.globalAlpha = ga * 0.7;
+      ctx.fillStyle = '#40ff40';
+      ctx.fillRect(416, plBarY-4, 208, 22);
+      ctx.restore();
+    }
+    ctx.strokeStyle='#fff'; ctx.lineWidth=2;
+    ctx.strokeRect(420, plBarY, 200, 14);
+    const plPct = this.playerHP/this.playerMaxHP;
+    const plGrad = ctx.createLinearGradient(422, 0, 620, 0);
+    plGrad.addColorStop(0, '#40ff40');
+    plGrad.addColorStop(0.5, '#80ff80');
+    plGrad.addColorStop(1, '#40ff40');
+    ctx.fillStyle = plGrad;
+    ctx.fillRect(422, plBarY+2, 196 * plPct, 10);
+    ctx.fillStyle='#fff'; ctx.font='12px "Courier New",monospace';
+    ctx.textAlign='left'; ctx.textBaseline='middle';
+    ctx.fillText('RONIE  ' + this.playerHP + '/' + this.playerMaxHP, 422, plBarY-10);
+    ctx.restore();
+
+    // ===== DMG NUMBERS =====
+    for (const n of this._dmgNumbers){
+      const alpha = 1 - n.t/900;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = 'bold 22px "Courier New",monospace';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#000';
+      ctx.strokeText(n.text, n.x, n.y);
+      ctx.fillStyle = n.color;
+      ctx.fillText(n.text, n.x, n.y);
+      ctx.restore();
+    }
+
+    if (this._dying){
+      const dt = this._dyingTimer / 1500;
+      ctx.fillStyle = `rgba(0,0,0,${Math.min(1,dt*0.5)})`;
+      ctx.fillRect(0,0,W,H);
+      const soulImg = IMG.soul;
+      if (soulImg && soulImg.width){
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - dt*2);
+        ctx.drawImage(soulImg, W/2-16, H/2-16, 32, 32);
+        ctx.restore();
+      }
+      return;
+    }
+
+    if (this.phase === 'dodge'){
+      const boxX=200, boxY=230, boxW=240, boxH=140;
+      const boxFloat = Math.sin(this._t/800) * 3;
+      ctx.save();
+      ctx.translate(0, boxFloat);
+      ctx.strokeStyle='rgba(120,180,255,0.4)'; ctx.lineWidth=6;
+      ctx.strokeRect(boxX-2, boxY-2, boxW+4, boxH+4);
+      ctx.strokeStyle='#fff'; ctx.lineWidth=3;
+      ctx.strokeRect(boxX, boxY, boxW, boxH);
+      for (const w of this._dodgeWarnings){
+        const blink = Math.floor(w.t/80)%2===0;
+        ctx.fillStyle = blink ? 'rgba(255,60,60,0.55)' : 'rgba(255,60,60,0.15)';
+        ctx.fillRect(w.x-w.w/2, w.y, w.w, w.h);
+      }
+      if (this.dodgeShield){
+        const img = IMG.leaves_shield;
+        const r = this.dodgeShield.r;
+        if (img && img.width){
+          ctx.save();
+          ctx.translate(this.dodgeShield.x, this.dodgeShield.y);
+          ctx.rotate(performance.now()/500);
+          ctx.drawImage(img, -r, -r, r*2, r*2);
+          ctx.restore();
+        } else {
+          ctx.strokeStyle='#40ff40'; ctx.lineWidth=3;
+          ctx.beginPath(); ctx.arc(this.dodgeShield.x, this.dodgeShield.y, r, 0, Math.PI*2); ctx.stroke();
+        }
+      }
+      for (const p of this.dodgeProjectiles){
+        const img = IMG[p.img];
+        if (img && img.width){
+          ctx.drawImage(img, p.x - p.w/2, p.y - p.h/2, p.w, p.h);
+        } else {
+          ctx.fillStyle = p.img==='proyectil_picos'?'#80c0ff':'#ffffff';
+          ctx.fillRect(p.x-p.w/2, p.y-p.h/2, p.w, p.h);
+        }
+      }
+      if (this.dodgeSoul){
+        const s = this.dodgeSoul;
+        const soulImg = IMG.soul;
+        let alpha = 1;
+        if (this.dodgeInvuln > 0) alpha = (Math.floor(this.dodgeInvuln/60)%2===0) ? 0.4 : 1;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        if (soulImg && soulImg.width){
+          ctx.drawImage(soulImg, s.x-s.w/2, s.y-s.h/2, s.w, s.h);
+        } else {
+          ctx.fillStyle='#ff0000';
+          ctx.fillRect(s.x-s.w/2, s.y-s.h/2, s.w, s.h);
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    } else if (this.phase === 'fight'){
+      const boxX=200, boxY=250, boxW=240, boxH=100;
+      const boxFloat = Math.sin(this._t/800) * 3;
+      ctx.save();
+      ctx.translate(0, boxFloat);
+      ctx.strokeStyle='rgba(255,255,80,0.4)'; ctx.lineWidth=6;
+      ctx.strokeRect(boxX-2, boxY-2, boxW+4, boxH+4);
+      ctx.strokeStyle='#fff'; ctx.lineWidth=3;
+      ctx.strokeRect(boxX, boxY, boxW, boxH);
+      ctx.strokeStyle='#ffff40'; ctx.lineWidth=2;
+      ctx.strokeRect(boxX + boxW/2 - 15, boxY+10, 30, boxH-20);
+      const barPos = Math.abs(Math.sin(this.fightBarT/500*Math.PI));
+      const bx = boxX + barPos * boxW;
+      ctx.fillStyle='#fff';
+      ctx.fillRect(bx-3, boxY, 6, boxH);
+      ctx.fillStyle='#fff'; ctx.font='14px "Courier New",monospace';
+      ctx.textAlign='center';
+      ctx.fillText('¡Presiona A!', W/2, boxY-15);
+      ctx.restore();
+    } else {
+      const tx=40, ty=250, tw=560, th=120;
+      const boxFloat = Math.sin(this._t/800) * 3;
+      ctx.save();
+      ctx.translate(0, boxFloat);
+      ctx.strokeStyle='rgba(120,180,255,0.4)'; ctx.lineWidth=6;
+      ctx.strokeRect(tx-2, ty-2, tw+4, th+4);
+      ctx.strokeStyle='#fff'; ctx.lineWidth=3;
+      ctx.strokeRect(tx, ty, tw, th);
+      ctx.fillStyle='#fff'; ctx.font='18px "Courier New",monospace';
+      ctx.textAlign='left'; ctx.textBaseline='top';
+      const shown = this.currentText.substring(0, this.charIdx);
+      const lines = wrapText(shown, tw-40, '18px "Courier New",monospace');
+      for (let i=0;i<lines.length;i++) ctx.fillText(lines[i], tx+20, ty+20+i*24);
+      ctx.restore();
+      if (this.phase === 'menu' || this.phase === 'act' || this.phase === 'item'){
+        this._drawButtons();
+      }
+    }
+  },
+  _drawButtons(){
+    const bx=40, by=380, bw=560, bh=80;
+    const labels = ['FIGHT','ACT','ITEM','MERCY'];
+    const cw = bw/4;
+    const btnFloat = Math.sin(this._t/600) * 2.5;
+    for (let i=0;i<4;i++){
+      const x = bx + i*cw;
+      const sel = i === this.menuIdx;
+      const selFloat = sel ? btnFloat : 0;
+      ctx.save();
+      ctx.translate(0, selFloat);
+      if (sel){
+        ctx.strokeStyle='rgba(255,255,0,0.5)'; ctx.lineWidth=6;
+        ctx.strokeRect(x+2, by+2, cw-4, bh-4);
+      }
+      ctx.strokeStyle = sel ? '#ffff00' : '#fff';
+      ctx.lineWidth = sel ? 4 : 2;
+      ctx.strokeRect(x+4, by+4, cw-8, bh-8);
+      ctx.fillStyle = sel ? '#ffff00' : '#fff';
+      ctx.font = 'bold 18px "Courier New",monospace';
+      ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(labels[i], x+cw/2, by+bh/2);
+      if (i===3) { ctx.font='10px "Courier New",monospace'; ctx.fillStyle='#ff8080'; ctx.fillText('(bloqueado)', x+cw/2, by+bh/2+18); }
+      ctx.restore();
+    }
+    if (this.phase === 'act'){
+      ctx.fillStyle='#000'; ctx.fillRect(200, 320, 240, 60);
+      ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.strokeRect(200, 320, 240, 60);
+      const opts = ['Info', 'Maracuyá'];
+      for (let i=0;i<2;i++){
+        ctx.fillStyle = i===this.actIdx ? '#ffff00' : '#fff';
+        ctx.font='16px "Courier New",monospace';
+        ctx.textAlign='left'; ctx.textBaseline='middle';
+        ctx.fillText((i===this.actIdx?'» ':'  ')+opts[i], 220, 335+i*24);
+      }
+    }
+    if (this.phase === 'item'){
+      ctx.fillStyle='#000'; ctx.fillRect(200, 320, 240, 60);
+      ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.strokeRect(200, 320, 240, 60);
+      ctx.fillStyle='#fff'; ctx.font='16px "Courier New",monospace';
+      ctx.textAlign='left'; ctx.textBaseline='middle';
+      ctx.fillText('* Nota', 220, 345);
+    }
+  }
+};
+scenes.battle = BATTLE;
+
+/* ================== DEATH STATIC ================== */
+const DEATH_STATIC = {
+  t:0,
+  enter(){ this.t=0; playStaticSound(); },
+  update(dt){
+    this.t += dt;
+    if (this.t > 2500){
+      stopMusic();
+      setScene('gray_room');
+    }
+  },
+  draw(){
+    const img = ctx.createImageData(W, H);
+    for (let i=0;i<W*H;i++){
+      const v = Math.random()*255;
+      img.data[i*4] = v;
+      img.data[i*4+1] = v;
+      img.data[i*4+2] = v;
+      img.data[i*4+3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    if (Math.random() < 0.6){
+      const gy = Math.random()*H;
+      const gh = 10 + Math.random()*50;
+      ctx.fillStyle = 'rgba(255,0,80,' + (0.3+Math.random()*0.5) + ')';
+      ctx.fillRect(0, gy, W, gh);
+    }
+    if (Math.random() < 0.3){
+      ctx.fillStyle = 'rgba(0,200,255,0.3)';
+      ctx.fillRect(0, Math.random()*H, W, 20);
+    }
+  }
+};
+scenes.death_static = DEATH_STATIC;
+
+/* ================== STATIC SCENE ================== */
+const STATIC_SCENE = {
+  t:0,
+  enter(){ this.t=0; playStaticSound(); },
+  update(dt){ this.t += dt; if (this.t > 3000) setScene('white_zone'); },
+  draw(){
+    const img = ctx.createImageData(W, H);
+    for (let i=0;i<W*H;i++){
+      const v = Math.random()*255;
+      img.data[i*4] = v;
+      img.data[i*4+1] = v;
+      img.data[i*4+2] = v;
+      img.data[i*4+3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    if (Math.random() < 0.5){
+      const gy = Math.random()*H;
+      const gh = 10 + Math.random()*40;
+      ctx.fillStyle = 'rgba(255,0,255,' + (0.2+Math.random()*0.5) + ')';
+      ctx.fillRect(0, gy, W, gh);
+    }
+  }
+};
+scenes.static = STATIC_SCENE;
+
+/* ================== WHITE ZONE ================== */
+const WHITE = {
+  player:null, blue:null, blueGone:false,
+  enter(){
+    this.player = { x:320, y:350, dir:'down', moving:false, frame:0, animT:0, speed:150 };
+    this.blue = { x:380, y:330, w:64, h:80 };
+    this.blueGone = false;
+    this.triggered = false;
+  },
+  update(dt){
+    const p = this.player;
+    let mx=0, my=0;
+    if (!Dialog.active && !invOpen){
+      if (keys.left) mx-=1; if (keys.right) mx+=1;
+      if (keys.up) my-=1; if (keys.down) my+=1;
+      if (joyActive){
+        if (Math.abs(joyX)>0.25) mx+=joyX;
+        if (Math.abs(joyY)>0.25) my+=joyY;
+      }
+    }
+    const mag = Math.hypot(mx,my);
+    if (mag>1){ mx/=mag; my/=mag; }
+    if (mag>0.1){
+      p.moving=true;
+      if (Math.abs(mx)>Math.abs(my)) p.dir = mx>0?'right':'left';
+      else p.dir = my>0?'down':'up';
+    } else p.moving=false;
+    const sp = p.speed*dt/1000;
+    p.x = Math.max(20, Math.min(W-20, p.x + mx*sp));
+    p.y = Math.max(20, Math.min(H-20, p.y + my*sp));
+    if (p.moving){ p.animT+=dt; if (p.animT>=140){ p.animT=0; p.frame=1-p.frame; } }
+    else { p.animT=0; p.frame=0; }
+
+    if (edge.a && !Dialog.active && !this.blueGone && !this.triggered){
+      if (Math.hypot(this.blue.x - p.x, this.blue.y - p.y) < 80){
+        this._blueDialog();
+      }
+    }
+  },
+  _blueDialog(){
+    this.triggered = true;
+    const blue = '#4080ff';
+    Dialog.open([
+      D('Has llegado al final estoy sorprendido', { name:null, color:blue }),
+      D('Lamentablemente......', { name:null, color:blue }),
+      D('Continuaré el juego después obvios', { name:null, color:blue }),
+      D('Para año nuevo tienes la parte 2 muejejeje', { name:null, color:blue }),
+      D('Se siente chistoso porque sigo siendo tu diciéndotelo a ti mismo', { name:null, color:blue }),
+      D('Feliz navidad corazón', { name:null, color:blue, shake:true, xmas:true }),
+      D('Esto cuenta como amor propio creo', { name:null, color:blue }),
+    ], ()=>{
+      openDialogNextTick([
+        D('Ya acabó el juego habla con Enma para saber más información', { mental:true }),
+        D('Me refiero al Enma real', { mental:true }),
+      ], ()=>{
+        this.blueGone = true;
+        window.open('https://youtu.be/Inbg9Pcu7u8?si=KlJOIa7GHHENi-9b', '_blank');
+        setScene('end');
+      });
+    });
+  },
+  draw(){
+    ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,W,H);
+    if (!this.blueGone){
+      const img = IMG.blue;
+      const targetH=64;
+      if (img && img.width){
+        const w = img.width*(targetH/img.height);
+        ctx.drawImage(img, this.blue.x-w/2, this.blue.y-targetH, w, targetH);
+      } else {
+        ctx.fillStyle='#4080ff'; ctx.fillRect(this.blue.x-30, this.blue.y-64, 60, 64);
+      }
+    }
+    const p = this.player;
+    let spr;
+    if (!p.moving) spr = IMG.ronie_idle;
+    else {
+      if (p.dir==='down') spr = p.frame===0?IMG.ronie_down:IMG.ronie_down2;
+      else if (p.dir==='up') spr = p.frame===0?IMG.ronie_up:IMG.ronie_up2;
+      else if (p.dir==='left') spr = p.frame===0?IMG.ronie_left:IMG.ronie_left2;
+      else spr = p.frame===0?IMG.ronie_right:IMG.ronie_right2;
+    }
+    const targetH=56;
+    if (spr && spr.width){
+      const w = spr.width*(targetH/spr.height);
+      ctx.drawImage(spr, p.x-w/2, p.y-targetH, w, targetH);
+    }
+  }
+};
+scenes.white_zone = WHITE;
+
+/* ================== END SCENE ================== */
+const END = {
+  enter(){ stopMusic(); },
+  update(){},
+  draw(){
+    ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff'; ctx.font='18px "Courier New",monospace';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('Gracias por jugar', W/2, H/2);
+    ctx.font='14px "Courier New",monospace';
+    ctx.fillStyle='#888';
+    ctx.fillText('Parte 2 próximamente...', W/2, H/2+30);
+  }
+};
+scenes.end = END;
+
+/* ================== STATE ================== */
+let gameState = 'loading';
+let gameFade = 1;
+
+/* ================== MAIN LOOP ================== */
+let lastT = 0;
+function loop(t){
+  const dt = Math.min(50, t - lastT);
+  lastT = t;
+
+  if (gameState === 'loading'){
+    ctx.fillStyle='#0a1028'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#fff'; ctx.font='20px "Courier New",monospace';
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('Cargando...', W/2, H/2);
+  } else {
+    const dialogWasActive = Dialog.active;
+
+    if (Dialog.active){
+      if (edge.a) Dialog.onA();
+      if (edge.b) Dialog.onB();
+      if (Dialog.choiceActive){
+        let dy = 0;
+        if (keys.up) dy = -1;
+        if (keys.down) dy = 1;
+        if (joyActive && Math.abs(joyY) > 0.5) dy = joyY > 0 ? 1 : -1;
+        if (dy !== 0){
+          const now = performance.now();
+          if (now - _lastChoiceNav > 200){
+            _lastChoiceNav = now;
+            Dialog.choiceIdx = Math.max(0, Math.min(Dialog.choiceOptions.length - 1, Dialog.choiceIdx + dy));
+          }
+        }
+      }
+    }
+
+    const sc = scenes[currentScene];
+    if (sc && sc.update){
+      if (dialogWasActive){
+        const savedEdgeA = edge.a;
+        edge.a = false;
+        sc.update(dt);
+        edge.a = savedEdgeA;
+      } else {
+        sc.update(dt);
+      }
+    }
+
+    Dialog.update(dt);
+
+    if (edge.a && !Dialog.active && !dialogWasActive){
+      const sc2 = scenes[currentScene];
+      if (sc2 && sc2.onA) sc2.onA();
+    }
+
+    if (gameFade > 0){
+      gameFade -= dt/800;
+      if (gameFade < 0) gameFade = 0;
+    }
+
+    if (sc && sc.draw) sc.draw();
+    if (Dialog.active) Dialog.draw();
+    if (gameFade > 0 && currentScene === 'fair'){
+      ctx.fillStyle = 'rgba(0,0,0,' + gameFade + ')';
+      ctx.fillRect(0,0,W,H);
+    }
+    if (invOpen) drawInventory();
+
+    if (edge.b && !Dialog.active){
+      if (invOpen){ invOpen = false; }
+      else if (currentScene === 'fair'){ invOpen = true; invIdx = 0; }
+    }
+    if (invOpen){
+      if (edge.up) invIdx = Math.max(0, invIdx-1);
+      if (edge.down) invIdx = Math.min(Math.max(0, inventory.length-1), invIdx+1);
+    }
+  }
+
+  edge.a = false;
+  edge.b = false;
+
+  requestAnimationFrame(loop);
+}
+
+/* ================== BOOT ================== */
+async function init(){
+  const entries = Object.entries(ASSET_FILES);
+  await Promise.all(entries.map(([k,f]) => loadImage(k,f)));
+  loadAudio();
+
+  document.getElementById('choice').classList.add('active');
+
+  document.getElementById('choice-pc').addEventListener('click', ()=>{
+    document.getElementById('choice').classList.remove('active');
+    gameState = 'intro'; setScene('intro');
+  });
+  document.getElementById('choice-mobile').addEventListener('click', ()=>{
+    document.getElementById('choice').classList.remove('active');
+    document.getElementById('mobile-controls').classList.add('active');
+    gameState = 'intro'; setScene('intro');
+  });
+}
+
+init();
+requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>
